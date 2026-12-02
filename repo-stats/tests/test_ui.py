@@ -376,7 +376,7 @@ class UiTests(unittest.TestCase):
         cfg = {
             "datasets": [{"name": v["name"], "html": v["html"]} for v in cls.sets.values()],
             "main": "merge", "filterDatasets": ["merge", "api"], "scenarios": scenarios(cls.sets),
-            "statsDatasets": ["merge", "squash", "api", "latetag", "mixedlead"], "shotDatasets": ["merge", "squash", "api", "empty", "evil"],
+            "statsDatasets": ["merge", "squash", "api", "latetag", "mixedlead", "notags"], "shotDatasets": ["merge", "squash", "api", "empty", "evil"],
             "xssDatasets": ["evil", "api"], "shotsDir": shots, "results": str(cls.tmp / "results.json"),
             "sections": ["load", "theme", "controls", "filters", "stats", "tooltips", "tables", "banners", "a11y", "shots", "resize", "xss"],
         }
@@ -612,6 +612,15 @@ class UiTests(unittest.TestCase):
             hi_risk = sum(1 for p in merged if p["risk_level"] in ("high", "critical")) / len(merged)
             self.assertAlmostEqual(float(k["High or critical risk"]["value"].rstrip("%")), hi_risk * 100, delta=0.051)
             self.assertEqual(int(re.sub(r"(Elite|High|Medium|Low)$", "", k["Releases"]["value"]).replace(",", "")), len(data["deploys"]))
+            reviews = sorted(p["review"] for p in merged if p["review"] is not None)
+            if reviews:
+                got_rev, unit = parse_dur(k["Median review to merge time"]["value"])
+                self.assertIsNotNone(got_rev, (name, k["Median review to merge time"]))
+                self.assertAlmostEqual(cast(float, got_rev), cast(float, percentile(reviews, 50)), delta=0.051 * cast(float, unit) + 1.01, msg=name)
+                expected_prefix = "first review to merge" if name == "api" else "last commit to merge (proxy)"
+                self.assertTrue(k["Median review to merge time"]["hint"].startswith(expected_prefix), (name, k["Median review to merge time"]["hint"]))
+            else:
+                self.assertEqual(k["Median review to merge time"]["value"], "–", name)
 
     def test_d5_size_bucket_table_matches_python(self) -> None:
         """The PR size bucket table matches Python's counts."""
@@ -667,13 +676,22 @@ class UiTests(unittest.TestCase):
         self.assertEqual(re.sub(r"(Elite|High|Medium|Low)$", "", k["Releases"]["value"]), "1", "release tag dated after the newest PR/commit is dropped from All time")
 
     def test_kpi_and_dora_median_lead_time_agree(self) -> None:
-        """The KPI tile and the DORA card show the same median lead time."""
+        """The KPI tile and the DORA card show the same median lead time, with a label matching release vs merge mode."""
         st = self.R["stats"]["mixedlead"]
-        kpi = st["snap"]["kpis"]["Median lead time"]["value"]
+        kpi = st["snap"]["kpis"]["Median lead to deploy time"]
         dora = st["lead"][0]["rows"][0]
         median_cell = dora[3]  # Metric, n, mean, median
-        kpi_clean = re.sub(r"(Elite|High|Medium|Low)$", "", kpi).strip()
+        kpi_clean = re.sub(r"(Elite|High|Medium|Low)$", "", kpi["value"]).strip()
         self.assertEqual(kpi_clean, median_cell, "KPI uses lead_to_deploy ?? lead per PR, DORA card uses one metric for all PRs")
+        self.assertTrue(kpi["hint"].startswith("first commit to release"), kpi["hint"])
+
+        nt = self.R["stats"]["notags"]
+        nt_kpis = nt["snap"]["kpis"]
+        self.assertNotIn("Median lead to deploy time", nt_kpis)
+        nt_kpi = nt_kpis["Median lead to merge time"]
+        nt_clean = re.sub(r"(Elite|High|Medium|Low)$", "", nt_kpi["value"]).strip()
+        self.assertEqual(nt_clean, nt["lead"][0]["rows"][0][3])
+        self.assertTrue(nt_kpi["hint"].startswith("no releases · first commit to merge"), nt_kpi["hint"])
 
     # ------------------------------------------------------------------ review cycles
     def test_review_cycle_kpis_and_table_match_python(self) -> None:

@@ -663,7 +663,12 @@ const band = (kind, value) => { const el = doraBand(kind, value); return el ? el
  *  the selection has a release, else to merge. In release mode PRs not yet released are left out. */
 function leadMode(prs) {
   const release = prs.some((p) => p.lead_to_deploy != null);
-  return { release, key: release ? "lead_to_deploy" : "lead", label: release ? "first commit to release" : "first commit to merge" };
+  return {
+    release,
+    key: release ? "lead_to_deploy" : "lead",
+    title: release ? "Median lead to deploy time" : "Median lead to merge time",
+    label: release ? "first commit to release" : "no releases · first commit to merge",
+  };
 }
 
 /** Review cycles for PRs: known (cycle count available), reviewed (1+ cycles), unreviewed (0 cycles), with
@@ -700,6 +705,7 @@ function renderKpis(app, sel) {
   const { merged, deploys, r } = sel;
   const lm = leadMode(merged);
   const lead = stats(merged.map((p) => p[lm.key]));
+  const review = stats(merged.map((p) => p.review));
   const size = stats(merged.map((p) => p.lines));
   const days = Math.max(1, (r.hi - r.lo) / DAY);
   const fails = merged.filter((p) => p.kind).length;
@@ -711,10 +717,14 @@ function renderKpis(app, sel) {
   const cyc = cycleSplit(merged);
   const unrev = cyc.known.length ? cyc.unreviewed.length / cyc.known.length : null;
   const noCyc = META.mode === "git" ? "needs API review data" : "no review data";
+  const reviewHint = review.n
+    ? `${inferredShare(merged, "review") ? "last commit to merge (proxy)" : "first review to merge"} · p90 ${fmtDur(review.p90)}`
+    : noCyc;
   app.append(h("div", { class: "kpis", id: "overview" },
     kpi("Merged PRs", fmtInt(merged.length), `${fmtNum(merged.length / days * 7)} per week`),
     kpi("Median PR size", merged.length ? fmtInt(size.median) : "–", `lines changed · p90 ${fmtInt(size.p90)}`, kpiBand(size.median, 25, 100, 500)),
-    kpi("Median lead time", fmtDur(lead.median), `${lm.label} · p90 ${fmtDur(lead.p90)}`, doraBand("lead", lead.median)),
+    kpi(lm.title, fmtDur(lead.median), `${lm.label} · p90 ${fmtDur(lead.p90)}`, doraBand("lead", lead.median)),
+    kpi("Median review to merge time", fmtDur(review.median), reviewHint),
     kpi("Median review cycles", cyc.reviewed.length ? fmtNum(cyc.stReviewed.median) : "–", cyc.known.length ? `reviewed PRs · p90 ${fmtNum(cyc.stReviewed.p90)} · ${fmtNum(cyc.stAll.median)} incl. unreviewed` : noCyc, kpiBand(cyc.stReviewed.median, 1, 2, 3)),
     kpi("Merged without review", cyc.known.length ? fmtInt(cyc.unreviewed.length) : "–", cyc.known.length ? `${fmtPct(unrev)} of merged PRs · ${fmtInt(cyc.unreviewed.filter((p) => statusOf(p) === "self").length)} self-reviewed · ${fmtInt(cyc.unreviewed.filter((p) => statusOf(p) === "bot").length)} bot only` : noCyc, kpiBand(unrev, 0, 0.05, 0.20)),
     kpi("Releases", fmtInt(deploys.length), deploys.length ? `${fmtNum(freq * 7)} per week` : "no release tags matched", deploys.length ? doraBand("freq", freq) : null),
