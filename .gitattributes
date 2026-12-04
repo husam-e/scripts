@@ -1,2 +1,7 @@
 # Set default behavior to normalize all files (determined to be text) to lf
 * text=auto eol=lf
+
+# Explicit text / line-ending rules
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
